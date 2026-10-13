@@ -1,0 +1,210 @@
+{
+  "created_at": "2026-10-13T11:12:15.211907+00:00",
+  "feature_cols": [
+    "latitude",
+    "longitude",
+    "temperature",
+    "relative_humidity",
+    "wind_speed",
+    "sin_hour",
+    "cos_hour",
+    "is_weekend",
+    "aqi_lag_1",
+    "aqi_lag_2",
+    "aqi_lag_3",
+    "aqi_lag_6",
+    "aqi_lag_12",
+    "aqi_lag_24",
+    "pm25_lag_1",
+    "pm25_lag_2",
+    "pm25_lag_3",
+    "pm25_lag_6",
+    "aqi_roll_mean_3",
+    "aqi_roll_mean_6",
+    "aqi_roll_mean_12",
+    "aqi_roll_mean_24",
+    "aqi_roll_std_6",
+    "aqi_roll_std_24"
+  ],
+  "horizons": [
+    1,
+    3,
+    6,
+    24
+  ],
+  "split_time": "2026-04-07 04:00:00",
+  "results": {
+    "horizon_1h": {
+      "horizon_hours": 1,
+      "samples_train": 13698,
+      "samples_test": 3426,
+      "persistence": {
+        "mae": 39.34,
+        "rmse": 53.5,
+        "r2": 0.349
+      },
+      "linear_regression": {
+        "mae": 20.11,
+        "rmse": 27.46,
+        "r2": 0.828
+      },
+      "xgboost": {
+        "mae": 15.7,
+        "rmse": 22.32,
+        "r2": 0.887
+      },
+      "residual_std": 22.32,
+      "top_features": [
+        [
+          "aqi_lag_24",
+          0.3697119653224945
+        ],
+        [
+          "aqi_lag_12",
+          0.1837160438299179
+        ],
+        [
+          "sin_hour",
+          0.08919636905193329
+        ],
+        [
+          "aqi_roll_mean_12",
+          0.082718625664711
+        ],
+        [
+          "cos_hour",
+          0.04969612881541252
+        ]
+      ]
+    },
+    "horizon_3h": {
+      "horizon_hours": 3,
+      "samples_train": 13686,
+      "samples_test": 3414,
+      "persistence": {
+        "mae": 61.18,
+        "rmse": 79.85,
+        "r2": -0.449
+      },
+      "linear_regression": {
+        "mae": 21.0,
+        "rmse": 28.27,
+        "r2": 0.818
+      },
+      "xgboost": {
+        "mae": 15.36,
+        "rmse": 21.79,
+        "r2": 0.892
+      },
+      "residual_std": 21.79,
+      "top_features": [
+        [
+          "aqi_roll_mean_24",
+          0.30579617619514465
+        ],
+        [
+          "aqi_roll_mean_12",
+          0.16417357325553894
+        ],
+        [
+          "sin_hour",
+          0.14173263311386108
+        ],
+        [
+          "aqi_lag_3",
+          0.09128213673830032
+        ],
+        [
+          "cos_hour",
+          0.05905608460307121
+        ]
+      ]
+    },
+    "horizon_6h": {
+      "horizon_hours": 6,
+      "samples_train": 13668,
+      "samples_test": 3396,
+      "persistence": {
+        "mae": 66.58,
+        "rmse": 85.05,
+        "r2": -0.648
+      },
+      "linear_regression": {
+        "mae": 21.85,
+        "rmse": 29.5,
+        "r2": 0.802
+      },
+      "xgboost": {
+        "mae": 16.41,
+        "rmse": 23.07,
+        "r2": 0.879
+      },
+      "residual_std": 23.06,
+      "top_features": [
+        [
+          "aqi_lag_6",
+          0.4068686068058014
+        ],
+        [
+          "pm25_lag_6",
+          0.17380860447883606
+        ],
+        [
+          "aqi_roll_mean_12",
+          0.050911057740449905
+        ],
+        [
+          "cos_hour",
+          0.049689117819070816
+        ],
+        [
+          "aqi_roll_mean_6",
+          0.044303134083747864
+        ]
+      ]
+    },
+    "horizon_24h": {
+      "horizon_hours": 24,
+      "samples_train": 13560,
+      "samples_test": 3288,
+      "persistence": {
+        "mae": 28.38,
+        "rmse": 39.7,
+        "r2": 0.64
+      },
+      "linear_regression": {
+        "mae": 20.24,
+        "rmse": 28.11,
+        "r2": 0.82
+      },
+      "xgboost": {
+        "mae": 17.11,
+        "rmse": 24.13,
+        "r2": 0.867
+      },
+      "residual_std": 24.12,
+      "top_features": [
+        [
+          "aqi_lag_24",
+          0.454437792301178
+        ],
+        [
+          "aqi_lag_12",
+          0.1851484328508377
+        ],
+        [
+          "aqi_lag_1",
+          0.11653175950050354
+        ],
+        [
+          "sin_hour",
+          0.036954186856746674
+        ],
+        [
+          "longitude",
+          0.01985526643693447
+        ]
+      ]
+    }
+  }
+}
