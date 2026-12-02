@@ -18,6 +18,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
+import { useNotifications } from "@/context/NotificationContext";
 import {
   api,
   CurrentAirQuality,
@@ -31,6 +32,7 @@ const ReactECharts = dynamic(() => import("echarts-for-react"), { ssr: false });
 
 export default function DashboardPage() {
   const { t, language } = useLanguage();
+  const { evaluateExposureRisk } = useNotifications();
 
   const [stations, setStations] = useState<MapStation[]>([]);
   const [selectedStationId, setSelectedStationId] = useState<number | undefined>(undefined);
@@ -44,6 +46,19 @@ export default function DashboardPage() {
   const [sensitiveGroup, setSensitiveGroup] = useState<string>("general");
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Sync saved profile & ?station=<id> query param on mount
+  useEffect(() => {
+    const savedProfile = localStorage.getItem("airguard_profile");
+    if (savedProfile) {
+      setSensitiveGroup(savedProfile);
+    }
+    const params = new URLSearchParams(window.location.search);
+    const stationParam = Number(params.get("station"));
+    if (Number.isFinite(stationParam) && stationParam > 0) {
+      setSelectedStationId(stationParam);
+    }
+  }, []);
 
   // Load available stations
   useEffect(() => {
@@ -93,6 +108,7 @@ export default function DashboardPage() {
         data = await api.getCurrentAirQuality(selectedStationId);
       }
       setCurrentAQI(data);
+      evaluateExposureRisk(data, sensitiveGroup);
 
       // Fetch 24-hour history
       const histData = await api.getAirQualityHistory(data.station_id, 24);
@@ -112,7 +128,7 @@ export default function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedStationId, userLocation, language, sensitiveGroup]);
+  }, [selectedStationId, userLocation, language, sensitiveGroup, evaluateExposureRisk]);
 
   useEffect(() => {
     loadStationData();

@@ -261,3 +261,4 @@ PYTHONPATH=. pytest backend/tests/test_api.py -v
 
 Developed as a major academic project demonstrating full-stack engineering, environmental data pipelines, machine learning forecasting, and geospatial intelligence.
 Released under the MIT License.
+

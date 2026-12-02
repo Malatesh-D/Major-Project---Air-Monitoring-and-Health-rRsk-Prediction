@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Settings as SettingsIcon,
   Shield,
@@ -11,10 +11,13 @@ import {
   Lock,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
+import { useNotifications } from "@/context/NotificationContext";
+import { api } from "@/lib/api";
 import { Language } from "@/lib/translations";
 
 export default function SettingsPage() {
   const { language, setLanguage, t } = useLanguage();
+  const { reloadRiskSettings } = useNotifications();
 
   const [threshold, setThreshold] = useState<number>(150);
   const [notifySpikes, setNotifySpikes] = useState<boolean>(true);
@@ -22,18 +25,53 @@ export default function SettingsPage() {
   const [sensitiveProfile, setSensitiveProfile] = useState<string>("general");
   const [savedFeedback, setSavedFeedback] = useState<string>("");
 
-  const handleSave = () => {
+  useEffect(() => {
+    const savedThreshold = Number(localStorage.getItem("airguard_threshold"));
+    const savedProfile = localStorage.getItem("airguard_profile");
+    const savedSpikes = localStorage.getItem("airguard_notify_spikes");
+    const savedForecast = localStorage.getItem("airguard_notify_forecast");
+
+    if (Number.isFinite(savedThreshold) && savedThreshold >= 50) {
+      setThreshold(savedThreshold);
+    }
+    if (savedProfile) setSensitiveProfile(savedProfile);
+    if (savedSpikes !== null) setNotifySpikes(savedSpikes !== "false");
+    if (savedForecast !== null) setNotifyForecastRisk(savedForecast !== "false");
+  }, []);
+
+  const handleSave = async () => {
     localStorage.setItem("airguard_threshold", threshold.toString());
     localStorage.setItem("airguard_profile", sensitiveProfile);
+    localStorage.setItem("airguard_notify_spikes", notifySpikes ? "true" : "false");
+    localStorage.setItem("airguard_notify_forecast", notifyForecastRisk ? "true" : "false");
+    sessionStorage.removeItem("airguard_dismissed_risk_popups");
+
+    try {
+      await api.updatePreferences({
+        alert_aqi_threshold: threshold,
+        notify_spikes: notifySpikes,
+        notify_forecast_risk: notifyForecastRisk,
+        sensitive_groups: sensitiveProfile === "general" ? "none" : sensitiveProfile,
+        preferred_language: language,
+      });
+    } catch {
+      // Local preferences remain active even if backend preferences sync fails
+    }
+
+    await reloadRiskSettings();
     setSavedFeedback("Preferences saved successfully!");
     setTimeout(() => setSavedFeedback(""), 3000);
   };
 
-  const handleClearData = () => {
+  const handleClearData = async () => {
     localStorage.clear();
+    sessionStorage.clear();
     setLanguage("en");
     setThreshold(150);
+    setNotifySpikes(true);
+    setNotifyForecastRisk(true);
     setSensitiveProfile("general");
+    await reloadRiskSettings();
     setSavedFeedback(t.settings.dataCleared);
     setTimeout(() => setSavedFeedback(""), 3000);
   };

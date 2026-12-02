@@ -27,6 +27,9 @@ yarn-error.log*
 .env.production.local
 *.key
 *.pem
+serviceAccountKey.json
+*firebase-adminsdk*.json
+firebase-credentials.json
 
 # Database & Storage
 *.sqlite

@@ -17,12 +17,14 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { useNotifications } from "@/context/NotificationContext";
+import { useAuth } from "@/context/AuthContext";
 import { Language } from "@/lib/translations";
 
 export const Navbar: React.FC = () => {
   const pathname = usePathname();
   const { language, setLanguage, t } = useLanguage();
   const { alerts, unreadCount, markAsRead, markAllAsRead } = useNotifications();
+  const { user } = useAuth();
   const [showBellDropdown, setShowBellDropdown] = useState(false);
   const [showLangDropdown, setShowLangDropdown] = useState(false);
 
@@ -200,6 +202,25 @@ export const Navbar: React.FC = () => {
               </div>
             )}
           </div>
+
+          {/* User Account / Login Button */}
+          {user ? (
+            <NextLink
+              href="/settings/account"
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-xs font-semibold text-emerald-400 hover:bg-emerald-500/25 transition-colors"
+              title="Account Settings"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="max-w-[100px] truncate">{user.full_name?.split(" ")[0] || "Account"}</span>
+            </NextLink>
+          ) : (
+            <NextLink
+              href="/login"
+              className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-all shadow-sm shadow-emerald-500/20"
+            >
+              Sign In
+            </NextLink>
+          )}
         </div>
       </div>
     </header>

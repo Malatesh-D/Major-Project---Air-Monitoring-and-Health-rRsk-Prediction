@@ -38,6 +38,18 @@ def get_station_forecasts(
     return APIResponse(success=True, data=result)
 
 
+@router.get("/all", response_model=APIResponse[List[StationForecastOut]])
+def get_all_stations_forecasts(db: Session = Depends(get_db)):
+    """Executes ML forecasts for all active stations across all horizons."""
+    stations = db.execute(select(MonitoringStation).where(MonitoringStation.is_active == True)).scalars().all()
+    all_forecasts = []
+    for s in stations:
+        res = forecaster.predict_station_forecasts(db, s.id)
+        if res:
+            all_forecasts.append(res)
+    return APIResponse(success=True, data=all_forecasts)
+
+
 @router.get("/performance", response_model=APIResponse[List[ModelPerformanceMetric]])
 def get_model_evaluation_metrics():
     """Returns validated test metrics (MAE, RMSE, R²) on held-out chronological data."""

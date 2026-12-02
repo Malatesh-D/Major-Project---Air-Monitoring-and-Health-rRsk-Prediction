@@ -125,6 +125,15 @@ export interface AlertItem {
   created_at: string;
 }
 
+export interface UserPreferences {
+  alert_aqi_threshold: number;
+  notify_spikes: boolean;
+  notify_forecast_risk: boolean;
+  sensitive_groups: string;
+  preferred_language: string;
+  preferred_station_id?: number | null;
+}
+
 export interface ModelMetric {
   model_name: string;
   horizon_hours: number;
@@ -151,9 +160,44 @@ export interface HealthAdvisory {
   official_reference: string;
 }
 
+export interface UserProfile {
+  id: number;
+  phone_number?: string | null;
+  phone_verified_at?: string | null;
+  email?: string | null;
+  full_name?: string | null;
+  preferred_language?: string | null;
+  is_active: boolean;
+  is_admin: boolean;
+  terms_accepted_at?: string | null;
+  location_consent_at?: string | null;
+  created_at: string;
+}
+
+export interface OTPChallengeResponse {
+  phone_number: string;
+  purpose: string;
+  expires_in_seconds: number;
+  cooldown_seconds: number;
+  dev_otp?: string | null;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  user_id: number;
+  phone_number?: string | null;
+  email?: string | null;
+  full_name?: string | null;
+  preferred_language?: string | null;
+  is_admin: boolean;
+}
+
 async function fetchJSON<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`;
   const res = await fetch(url, {
+    credentials: "include", // Enables secure HTTP-only cookies
     ...options,
     headers: {
       "Content-Type": "application/json",
@@ -161,8 +205,15 @@ async function fetchJSON<T>(endpoint: string, options?: RequestInit): Promise<T>
     },
   });
   if (!res.ok) {
-    const errorBody = await res.text();
-    throw new Error(`API error ${res.status}: ${errorBody}`);
+    let detail = `API error ${res.status}`;
+    try {
+      const errJson = await res.json();
+      detail = errJson.detail || errJson.message || detail;
+    } catch {
+      const errorBody = await res.text();
+      if (errorBody) detail = errorBody;
+    }
+    throw new Error(detail);
   }
   const json = await res.json();
   return json.data as T;
@@ -189,6 +240,10 @@ export const api = {
   getForecasts: (stationId?: number) => {
     const query = stationId ? `?station_id=${stationId}` : "";
     return fetchJSON<StationForecast>(`/forecasts${query}`);
+  },
+
+  getAllStationForecasts: () => {
+    return fetchJSON<StationForecast[]>("/forecasts/all");
   },
 
   getModelPerformance: () => {
@@ -223,6 +278,17 @@ export const api = {
     return fetchJSON<AlertItem[]>("/alerts/trigger-evaluation", { method: "POST" });
   },
 
+  getPreferences: () => {
+    return fetchJSON<UserPreferences>("/preferences");
+  },
+
+  updatePreferences: (data: Partial<UserPreferences>) => {
+    return fetchJSON<UserPreferences>("/preferences", {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
   getHealthAdvisory: (aqi: number, pollutant = "PM2.5", language = "en", sensitiveGroup = "general") => {
     return fetchJSON<HealthAdvisory>(
       `/advisories?aqi=${aqi}&prominent_pollutant=${pollutant}&language=${language}&sensitive_group=${sensitiveGroup}`
@@ -239,6 +305,88 @@ export const api = {
 
   triggerRetraining: () => {
     return fetchJSON<any>("/admin/retrain", { method: "POST" });
+  },
+
+  // Firebase ID Token Synchronization
+  syncFirebaseUser: (data: {
+    id_token: string;
+    terms_accepted?: boolean;
+    full_name?: string;
+    preferred_language?: string;
+    location_consent?: boolean;
+  }) => {
+    return fetchJSON<TokenResponse>("/auth/firebase-sync", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  // Phone Number Authentication API
+  registerPhone: (data: {
+    phone_number: string;
+    terms_accepted: boolean;
+    full_name?: string;
+    preferred_language?: string;
+    location_consent?: boolean;
+  }) => {
+    return fetchJSON<OTPChallengeResponse>("/auth/register", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  requestOTP: (phone_number: string, purpose: string = "login") => {
+    return fetchJSON<OTPChallengeResponse>("/auth/request-otp", {
+      method: "POST",
+      body: JSON.stringify({ phone_number, purpose }),
+    });
+  },
+
+  resendOTP: (phone_number: string, purpose: string = "login") => {
+    return fetchJSON<OTPChallengeResponse>("/auth/resend-otp", {
+      method: "POST",
+      body: JSON.stringify({ phone_number, purpose }),
+    });
+  },
+
+  verifyOTP: (data: {
+    phone_number: string;
+    otp: string;
+    purpose?: string;
+    full_name?: string;
+    preferred_language?: string;
+    terms_accepted?: boolean;
+    location_consent?: boolean;
+  }) => {
+    return fetchJSON<TokenResponse>("/auth/verify-otp", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  getCurrentUser: () => {
+    return fetchJSON<UserProfile>("/auth/me");
+  },
+
+  updateProfile: (data: { full_name?: string; preferred_language?: string; location_consent?: boolean }) => {
+    return fetchJSON<UserProfile>("/auth/me", {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    });
+  },
+
+  logout: () => {
+    return fetchJSON<boolean>("/auth/logout", { method: "POST" });
+  },
+
+  deleteAccount: () => {
+    return fetchJSON<boolean>("/auth/account", { method: "DELETE" });
+  },
+
+  getDevOTP: (phone_number: string) => {
+    return fetchJSON<{ phone_number: string; latest_otp: string }>(
+      `/auth/dev-otp?phone_number=${encodeURIComponent(phone_number)}`
+    );
   },
 };
 

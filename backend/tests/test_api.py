@@ -166,26 +166,26 @@ def test_alerts_lifecycle(client):
 
 
 def test_auth_registration_and_login(client):
-    email = "researcher@airguard.ai"
-    password = "SecurePassword123!"
+    phone = "+919876599999"
 
     reg_resp = client.post("/api/v1/auth/register", json={
-        "email": email,
-        "password": password,
+        "phone_number": phone,
+        "terms_accepted": True,
         "full_name": "Senior Air Quality Analyst"
     })
-    # Either created or already registered
     assert reg_resp.status_code in [200, 400]
+    if reg_resp.status_code == 200:
+        otp = reg_resp.json()["data"]["dev_otp"]
+        verify_resp = client.post("/api/v1/auth/verify-otp", json={
+            "phone_number": phone,
+            "otp": otp,
+            "purpose": "register"
+        })
+        assert verify_resp.status_code == 200
+        token = verify_resp.json()["data"]["access_token"]
+        assert token is not None
 
-    login_resp = client.post("/api/v1/auth/login", json={
-        "email": email,
-        "password": password
-    })
-    assert login_resp.status_code == 200
-    token = login_resp.json()["data"]["access_token"]
-    assert token is not None
-
-    # Get me
-    me_resp = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
-    assert me_resp.status_code == 200
-    assert me_resp.json()["data"]["email"] == email
+        # Get me
+        me_resp = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+        assert me_resp.status_code == 200
+        assert me_resp.json()["data"]["phone_number"] == phone

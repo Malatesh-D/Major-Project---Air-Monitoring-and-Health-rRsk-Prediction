@@ -1,17 +1,59 @@
 from typing import Optional
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class PhoneOTPRequest(BaseModel):
+    phone_number: str = Field(..., description="E.164 formatted phone number (e.g. +919876543210)")
+    purpose: str = Field("login", description="auth | login | register")
+
+
+class PhoneRegisterRequest(BaseModel):
+    phone_number: str = Field(..., description="E.164 formatted phone number")
+    terms_accepted: bool = Field(..., description="User acceptance of terms of service & privacy policy")
+    full_name: Optional[str] = None
+    preferred_language: Optional[str] = "en"
+    location_consent: Optional[bool] = False
+
+
+class PhoneOTPVerify(BaseModel):
+    phone_number: str = Field(..., description="E.164 formatted phone number")
+    otp: str = Field(..., min_length=4, max_length=8, description="Verification code")
+    purpose: Optional[str] = None
+    # Registration optional profile fields if verifying upon new registration
+    full_name: Optional[str] = None
+    preferred_language: Optional[str] = "en"
+    terms_accepted: Optional[bool] = None
+    location_consent: Optional[bool] = False
+
+
+class OTPChallengeOut(BaseModel):
+    phone_number: str
+    purpose: str
+    expires_in_seconds: int
+    cooldown_seconds: int
+    dev_otp: Optional[str] = None  # Populated ONLY in development mode for zero-budget local testing
 
 
 class UserRegister(BaseModel):
-    email: str
-    password: str
+    email: Optional[str] = None
+    phone_number: Optional[str] = None
+    password: Optional[str] = None
     full_name: Optional[str] = None
 
 
 class UserLogin(BaseModel):
-    email: str
-    password: str
+    email: Optional[str] = None
+    phone_number: Optional[str] = None
+    password: Optional[str] = None
+
+
+class FirebaseSyncRequest(BaseModel):
+    id_token: str = Field(..., description="Signed Firebase ID token issued by Firebase client SDK")
+    terms_accepted: Optional[bool] = Field(None, description="Terms acceptance (required on registration)")
+    full_name: Optional[str] = None
+    preferred_language: Optional[str] = "en"
+    location_consent: Optional[bool] = False
 
 
 class TokenOut(BaseModel):
@@ -19,18 +61,35 @@ class TokenOut(BaseModel):
     token_type: str = "bearer"
     expires_in: int
     user_id: int
-    email: str
+    firebase_uid: Optional[str] = None
+    phone_number: Optional[str] = None
+    email: Optional[str] = None
     full_name: Optional[str] = None
+    preferred_language: Optional[str] = "en"
     is_admin: bool
 
 
 class UserProfileOut(BaseModel):
     id: int
-    email: str
+    firebase_uid: Optional[str] = None
+    phone_number: Optional[str] = None
+    is_phone_verified: bool = False
+    phone_verified_at: Optional[datetime] = None
+    email: Optional[str] = None
     full_name: Optional[str] = None
+    preferred_language: Optional[str] = "en"
     is_active: bool
     is_admin: bool
+    terms_accepted_at: Optional[datetime] = None
+    location_consent_at: Optional[datetime] = None
+    last_login_at: Optional[datetime] = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class UpdateProfileRequest(BaseModel):
+    full_name: Optional[str] = None
+    preferred_language: Optional[str] = None
+    location_consent: Optional[bool] = None
 

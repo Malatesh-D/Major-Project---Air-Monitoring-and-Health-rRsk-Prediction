@@ -21,6 +21,9 @@ logger = logging.getLogger("airguard.app")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Security validation
+    settings.validate_production_security()
+
     # Startup sequence
     logger.info("Initializing AirGuard AI Database Tables...")
     Base.metadata.create_all(bind=engine)

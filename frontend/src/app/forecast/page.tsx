@@ -307,47 +307,6 @@ export default function ForecastAnalysisPage() {
         </div>
       )}
 
-      {/* Model Benchmark & Evaluation Table */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-base font-bold text-white">{t.forecast.modelComparison}</h3>
-            <p className="text-xs text-slate-400">{t.forecast.methodologyNotice}</p>
-          </div>
-          <span className="text-xs font-mono text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded">
-            Held-Out Test Split (20%)
-          </span>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-300">
-            <thead className="text-[11px] uppercase tracking-wider text-slate-400 bg-slate-950/80 border-b border-slate-800">
-              <tr>
-                <th className="py-3 px-4">Forecast Horizon</th>
-                <th className="py-3 px-4">Model Architecture</th>
-                <th className="py-3 px-4 text-right">MAE</th>
-                <th className="py-3 px-4 text-right">RMSE</th>
-                <th className="py-3 px-4 text-right font-bold text-emerald-400">R² Score</th>
-                <th className="py-3 px-4 text-right">Test Samples</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/80">
-              {metrics.map((m) => (
-                <tr key={m.horizon_hours} className="hover:bg-slate-800/40">
-                  <td className="py-3 px-4 font-bold text-white">+{m.horizon_hours} Hours</td>
-                  <td className="py-3 px-4">{m.model_name}</td>
-                  <td className="py-3 px-4 text-right font-mono">{m.mae.toFixed(2)}</td>
-                  <td className="py-3 px-4 text-right font-mono">{m.rmse.toFixed(2)}</td>
-                  <td className="py-3 px-4 text-right font-mono font-bold text-emerald-400">
-                    {m.r2.toFixed(3)}
-                  </td>
-                  <td className="py-3 px-4 text-right text-slate-500">{m.samples_count}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
     </div>
   );
 }
