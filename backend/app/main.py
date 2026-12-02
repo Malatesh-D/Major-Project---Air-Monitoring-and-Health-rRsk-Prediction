@@ -56,10 +56,11 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS Middleware
+# CORS Middleware (supports explicit origins + Vercel preview/production & localhost with credentials)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Permits local development, Next.js frontend, and external clients
+    allow_origins=settings.BACKEND_CORS_ORIGINS,
+    allow_origin_regex=r"^https://.*\.vercel\.app$|^http://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
