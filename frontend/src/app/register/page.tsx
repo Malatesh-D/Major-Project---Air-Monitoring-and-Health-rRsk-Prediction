@@ -1,18 +1,10 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import NextLink from "next/link";
-import { Phone, Shield, ArrowRight, Loader2 } from "lucide-react";
-import { RecaptchaVerifier, signInWithPhoneNumber, ConfirmationResult } from "firebase/auth";
-import { auth } from "@/lib/firebase";
-
-declare global {
-  interface Window {
-    recaptchaVerifier?: RecaptchaVerifier;
-    confirmationResult?: ConfirmationResult;
-  }
-}
+import { Mail, ArrowRight, Loader2, ShieldCheck } from "lucide-react";
+import { api } from "@/lib/api";
 
 const COUNTRY_CODES = [
   { code: "+91", label: "India (+91)", flag: "🇮🇳" },
@@ -24,6 +16,7 @@ const COUNTRY_CODES = [
 
 export default function RegisterPage() {
   const router = useRouter();
+  const [email, setEmail] = useState("");
   const [countryCode, setCountryCode] = useState("+91");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [fullName, setFullName] = useState("");
@@ -34,44 +27,24 @@ export default function RegisterPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Initialize invisible reCAPTCHA on container
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    if (!window.recaptchaVerifier) {
-      try {
-        window.recaptchaVerifier = new RecaptchaVerifier(auth, "recaptcha-container", {
-          size: "invisible",
-          callback: () => {
-            // reCAPTCHA solved
-          },
-          "expired-callback": () => {
-            setErrorMessage("reCAPTCHA verification expired. Please try again.");
-          },
-        });
-      } catch (e) {
-        console.warn("reCAPTCHA verifier initialization warning", e);
-      }
-    }
-
-    return () => {
-      if (window.recaptchaVerifier) {
-        try {
-          window.recaptchaVerifier.clear();
-          window.recaptchaVerifier = undefined;
-        } catch {}
-      }
-    };
-  }, []);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
-    const cleanDigits = phoneNumber.replace(/[^0-9]/g, "");
-    if (cleanDigits.length < 8 || cleanDigits.length > 12) {
-      setErrorMessage("Please enter a valid mobile phone number.");
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setErrorMessage("Please enter a valid email address.");
       return;
+    }
+
+    const cleanDigits = phoneNumber.replace(/[^0-9]/g, "");
+    let optionalPhone: string | undefined;
+    if (cleanDigits.length > 0) {
+      if (cleanDigits.length < 8 || cleanDigits.length > 12) {
+        setErrorMessage("Please enter a valid mobile phone number or leave it blank.");
+        return;
+      }
+      optionalPhone = `${countryCode}${cleanDigits}`;
     }
 
     if (!termsAccepted) {
@@ -79,52 +52,37 @@ export default function RegisterPage() {
       return;
     }
 
-    const fullE164 = `${countryCode}${cleanDigits}`;
     setIsLoading(true);
-
     try {
-      if (!window.recaptchaVerifier) {
-        window.recaptchaVerifier = new RecaptchaVerifier(auth, "recaptcha-container", {
-          size: "invisible",
-        });
-      }
+      const challenge = await api.registerEmail({
+        email: normalizedEmail,
+        terms_accepted: termsAccepted,
+        phone_number: optionalPhone,
+        full_name: fullName.trim() || undefined,
+        preferred_language: language,
+        location_consent: locationConsent,
+      });
 
-      // Initiate Firebase SMS OTP challenge
-      const confirmationResult = await signInWithPhoneNumber(auth, fullE164, window.recaptchaVerifier);
-      window.confirmationResult = confirmationResult;
-
-      // Save pending registration metadata to complete profile synchronization after OTP verification
       if (typeof window !== "undefined") {
-        sessionStorage.setItem("airguard_pending_phone", fullE164);
+        sessionStorage.setItem("airguard_pending_email", challenge.email);
         sessionStorage.setItem("airguard_pending_purpose", "register");
         sessionStorage.setItem("airguard_pending_name", fullName.trim());
+        sessionStorage.setItem("airguard_pending_phone", optionalPhone || "");
         sessionStorage.setItem("airguard_pending_lang", language);
         sessionStorage.setItem("airguard_pending_loc", locationConsent ? "1" : "0");
         sessionStorage.setItem("airguard_pending_terms", "1");
+        sessionStorage.setItem("airguard_pending_cooldown", String(challenge.cooldown_seconds));
+        sessionStorage.setItem("airguard_pending_expiry", String(challenge.expires_in_seconds));
+        if (challenge.dev_otp) {
+          sessionStorage.setItem("airguard_pending_dev_otp", challenge.dev_otp);
+        } else {
+          sessionStorage.removeItem("airguard_pending_dev_otp");
+        }
       }
 
-      router.push(`/verify-otp?phone=${encodeURIComponent(fullE164)}&purpose=register`);
+      router.push(`/verify-otp?email=${encodeURIComponent(challenge.email)}&purpose=register`);
     } catch (err: any) {
-      console.error("Firebase phone sign in error", err);
-      // Reset reCAPTCHA if error occurs
-      if (window.recaptchaVerifier) {
-        try {
-          window.recaptchaVerifier.render().then((widgetId) => {
-            // @ts-ignore
-            if (window.grecaptcha) window.grecaptcha.reset(widgetId);
-          });
-        } catch {}
-      }
-
-      if (err.code === "auth/invalid-phone-number") {
-        setErrorMessage("The phone number format is invalid. Please enter a valid number.");
-      } else if (err.code === "auth/too-many-requests") {
-        setErrorMessage("Too many requests from this device. Please wait a few moments before trying again.");
-      } else if (err.code === "auth/quota-exceeded") {
-        setErrorMessage("SMS quota limit reached. Please use configured test numbers or contact support.");
-      } else {
-        setErrorMessage(err.message || "Failed to initiate SMS verification. Please try again.");
-      }
+      setErrorMessage(err.message || "Failed to send verification code. Please try again.");
     } finally {
       setIsLoading(false);
     }
@@ -132,19 +90,16 @@ export default function RegisterPage() {
 
   return (
     <div className="min-h-[calc(100vh-8rem)] flex items-center justify-center p-4 py-12">
-      {/* Invisible reCAPTCHA container required by Firebase */}
-      <div id="recaptcha-container" />
-
       <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden backdrop-blur-xl">
         <div className="absolute top-0 right-0 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
 
         <div className="text-center mb-6">
           <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/20 mb-3">
-            <Phone className="w-6 h-6 text-white" />
+            <ShieldCheck className="w-6 h-6 text-white" />
           </div>
           <h1 className="text-2xl font-black text-white tracking-tight">Create AirGuard Account</h1>
           <p className="text-xs text-slate-400 mt-1">
-            Official Firebase SMS verification for secure, location-aware pollution alerts
+            Verify with an email one-time code for personalized pollution & health risk alerts
           </p>
         </div>
 
@@ -157,10 +112,11 @@ export default function RegisterPage() {
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Full Name */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+            <label htmlFor="reg-name" className="block text-xs font-semibold text-slate-300 mb-1.5">
               Full Name (Optional)
             </label>
             <input
+              id="reg-name"
               type="text"
               placeholder="e.g. Ramesh Kumar"
               value={fullName}
@@ -169,15 +125,36 @@ export default function RegisterPage() {
             />
           </div>
 
-          {/* Phone Number with Country Code */}
+          {/* Email Address (OTP Delivery) */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Mobile Phone Number <span className="text-rose-400">*</span>
+            <label htmlFor="reg-email" className="block text-xs font-semibold text-slate-300 mb-1.5">
+              Email Address (For OTP Verification) <span className="text-rose-400">*</span>
+            </label>
+            <div className="relative">
+              <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id="reg-email"
+                type="email"
+                required
+                autoComplete="email"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-10 pr-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+          </div>
+
+          {/* Optional Mobile Number */}
+          <div>
+            <label htmlFor="reg-phone" className="block text-xs font-semibold text-slate-300 mb-1.5">
+              Mobile Number (Optional)
             </label>
             <div className="flex space-x-2">
               <select
                 value={countryCode}
                 onChange={(e) => setCountryCode(e.target.value)}
+                aria-label="Country code"
                 className="bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 {COUNTRY_CODES.map((c) => (
@@ -187,17 +164,14 @@ export default function RegisterPage() {
                 ))}
               </select>
               <input
+                id="reg-phone"
                 type="tel"
-                required
                 placeholder="98765 43210"
                 value={phoneNumber}
                 onChange={(e) => setPhoneNumber(e.target.value)}
                 className="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono tracking-wider"
               />
             </div>
-            <p className="text-[10px] text-slate-500 mt-1">
-              Protected by Firebase App Verification & reCAPTCHA anti-abuse controls.
-            </p>
           </div>
 
           {/* Preferred Language */}
@@ -238,8 +212,15 @@ export default function RegisterPage() {
                 className="mt-0.5 rounded bg-slate-800 border-slate-700 text-emerald-500 focus:ring-emerald-500 w-4 h-4"
               />
               <span className="text-[11px] text-slate-400 leading-tight">
-                I agree to the <b className="text-slate-300">Terms of Service</b> and acknowledge the{" "}
-                <b className="text-slate-300">Privacy Policy</b> for environmental risk monitoring.
+                I agree to the{" "}
+                <NextLink href="/terms" className="text-slate-200 font-semibold hover:underline">
+                  Terms of Service
+                </NextLink>{" "}
+                and acknowledge the{" "}
+                <NextLink href="/privacy" className="text-slate-200 font-semibold hover:underline">
+                  Privacy Policy
+                </NextLink>
+                .
               </span>
             </label>
 
@@ -265,7 +246,7 @@ export default function RegisterPage() {
             {isLoading ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Initiating Firebase SMS OTP...</span>
+                <span>Sending Email OTP...</span>
               </>
             ) : (
               <>
@@ -280,7 +261,7 @@ export default function RegisterPage() {
           <p className="text-xs text-slate-400">
             Already have an account?{" "}
             <NextLink href="/login" className="text-emerald-400 font-semibold hover:underline">
-              Sign In with Phone OTP
+              Sign In with Email OTP
             </NextLink>
           </p>
         </div>

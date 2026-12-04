@@ -48,6 +48,16 @@ class Settings(BaseSettings):
     SMS_PROVIDER_API_KEY: str = ""
     SMS_PROVIDER_SENDER_ID: str = "AIRGRD"
 
+    # Free Real-OTP Email Delivery (Resend HTTPS API or SMTP such as Gmail App Password)
+    EMAIL_PROVIDER: str = "auto"  # "auto" | "resend" | "smtp" | "development"
+    RESEND_API_KEY: str = ""
+    RESEND_FROM_EMAIL: str = "AirGuard AI <onboarding@resend.dev>"
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
+
     @field_validator("OTP_PROVIDER_MODE")
     @classmethod
     def validate_otp_provider_mode(cls, v: str, info: Any) -> str:

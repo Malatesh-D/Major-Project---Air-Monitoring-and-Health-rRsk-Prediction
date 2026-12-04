@@ -182,6 +182,15 @@ export interface OTPChallengeResponse {
   dev_otp?: string | null;
 }
 
+export interface EmailOTPChallengeResponse {
+  email: string;
+  purpose: string;
+  expires_in_seconds: number;
+  cooldown_seconds: number;
+  delivery_channel: string;
+  dev_otp?: string | null;
+}
+
 export interface TokenResponse {
   access_token: string;
   token_type: string;
@@ -194,13 +203,35 @@ export interface TokenResponse {
   is_admin: boolean;
 }
 
+const TOKEN_STORAGE_KEY = "airguard_access_token";
+
+export function setAuthToken(token: string | null) {
+  if (typeof window === "undefined") return;
+  if (token) {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+  }
+}
+
+export function getAuthToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
 async function fetchJSON<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`;
+  const storedToken = getAuthToken();
+  const authHeader: Record<string, string> = storedToken
+    ? { Authorization: `Bearer ${storedToken}` }
+    : {};
+
   const res = await fetch(url, {
     credentials: "include", // Enables secure HTTP-only cookies
     ...options,
     headers: {
       "Content-Type": "application/json",
+      ...authHeader,
       ...options?.headers,
     },
   });
@@ -308,17 +339,66 @@ export const api = {
   },
 
   // Firebase ID Token Synchronization
-  syncFirebaseUser: (data: {
+  syncFirebaseUser: async (data: {
     id_token: string;
     terms_accepted?: boolean;
     full_name?: string;
     preferred_language?: string;
     location_consent?: boolean;
   }) => {
-    return fetchJSON<TokenResponse>("/auth/firebase-sync", {
+    const res = await fetchJSON<TokenResponse>("/auth/firebase-sync", {
       method: "POST",
       body: JSON.stringify(data),
     });
+    setAuthToken(res.access_token);
+    return res;
+  },
+
+  // Free Email OTP Authentication API (No SMS Billing)
+  registerEmail: (data: {
+    email: string;
+    terms_accepted: boolean;
+    phone_number?: string;
+    full_name?: string;
+    preferred_language?: string;
+    location_consent?: boolean;
+  }) => {
+    return fetchJSON<EmailOTPChallengeResponse>("/auth/email/register", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  requestEmailOTP: (email: string, purpose: string = "login") => {
+    return fetchJSON<EmailOTPChallengeResponse>("/auth/email/request-otp", {
+      method: "POST",
+      body: JSON.stringify({ email, purpose }),
+    });
+  },
+
+  resendEmailOTP: (email: string, purpose: string = "login") => {
+    return fetchJSON<EmailOTPChallengeResponse>("/auth/email/resend-otp", {
+      method: "POST",
+      body: JSON.stringify({ email, purpose }),
+    });
+  },
+
+  verifyEmailOTP: async (data: {
+    email: string;
+    otp: string;
+    purpose?: string;
+    phone_number?: string;
+    full_name?: string;
+    preferred_language?: string;
+    terms_accepted?: boolean;
+    location_consent?: boolean;
+  }) => {
+    const res = await fetchJSON<TokenResponse>("/auth/email/verify-otp", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    setAuthToken(res.access_token);
+    return res;
   },
 
   // Phone Number Authentication API
@@ -375,12 +455,20 @@ export const api = {
     });
   },
 
-  logout: () => {
-    return fetchJSON<boolean>("/auth/logout", { method: "POST" });
+  logout: async () => {
+    try {
+      return await fetchJSON<boolean>("/auth/logout", { method: "POST" });
+    } finally {
+      setAuthToken(null);
+    }
   },
 
-  deleteAccount: () => {
-    return fetchJSON<boolean>("/auth/account", { method: "DELETE" });
+  deleteAccount: async () => {
+    try {
+      return await fetchJSON<boolean>("/auth/account", { method: "DELETE" });
+    } finally {
+      setAuthToken(null);
+    }
   },
 
   getDevOTP: (phone_number: string) => {

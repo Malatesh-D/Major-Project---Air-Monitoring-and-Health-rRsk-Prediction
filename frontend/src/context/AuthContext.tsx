@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { onAuthStateChanged, signOut as firebaseSignOut, User as FirebaseUser } from "firebase/auth";
 import { auth } from "@/lib/firebase";
-import { api, UserProfile } from "@/lib/api";
+import { api, setAuthToken, UserProfile } from "@/lib/api";
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -76,6 +76,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (e) {
       console.warn("Backend logout error", e);
     } finally {
+      setAuthToken(null);
       setUser(null);
       setFirebaseUser(null);
       window.location.href = "/login";

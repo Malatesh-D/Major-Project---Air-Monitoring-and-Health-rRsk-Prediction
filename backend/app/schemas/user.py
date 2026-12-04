@@ -35,6 +35,40 @@ class OTPChallengeOut(BaseModel):
     dev_otp: Optional[str] = None  # Populated ONLY in development mode for zero-budget local testing
 
 
+class EmailOTPRequest(BaseModel):
+    email: str = Field(..., description="Valid email address for free OTP delivery")
+    purpose: str = Field("login", description="auth | login | register")
+
+
+class EmailRegisterRequest(BaseModel):
+    email: str = Field(..., description="Valid email address")
+    terms_accepted: bool = Field(..., description="User acceptance of terms of service & privacy policy")
+    phone_number: Optional[str] = Field(None, description="Optional mobile number for alerts")
+    full_name: Optional[str] = None
+    preferred_language: Optional[str] = "en"
+    location_consent: Optional[bool] = False
+
+
+class EmailOTPVerify(BaseModel):
+    email: str = Field(..., description="Valid email address")
+    otp: str = Field(..., min_length=4, max_length=8, description="6-digit verification code")
+    purpose: Optional[str] = None
+    phone_number: Optional[str] = None
+    full_name: Optional[str] = None
+    preferred_language: Optional[str] = "en"
+    terms_accepted: Optional[bool] = None
+    location_consent: Optional[bool] = False
+
+
+class EmailOTPChallengeOut(BaseModel):
+    email: str
+    purpose: str
+    expires_in_seconds: int
+    cooldown_seconds: int
+    delivery_channel: str
+    dev_otp: Optional[str] = None  # Populated ONLY in non-production development mode
+
+
 class UserRegister(BaseModel):
     email: Optional[str] = None
     phone_number: Optional[str] = None

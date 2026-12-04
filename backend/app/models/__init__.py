@@ -6,7 +6,7 @@ from backend.app.models.alert import AlertRecord
 from backend.app.models.user import User
 from backend.app.models.preferences import UserPreferences
 from backend.app.models.audit import IngestionJob, ModelEvaluationRecord
-from backend.app.models.auth import OTPChallenge, UserSession
+from backend.app.models.auth import OTPChallenge, EmailOTPChallenge, UserSession
 
 __all__ = [
     "MonitoringStation",
@@ -19,6 +19,7 @@ __all__ = [
     "IngestionJob",
     "ModelEvaluationRecord",
     "OTPChallenge",
+    "EmailOTPChallenge",
     "UserSession",
 ]
 

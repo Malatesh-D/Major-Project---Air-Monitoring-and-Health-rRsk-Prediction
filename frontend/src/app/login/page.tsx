@@ -1,104 +1,46 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import NextLink from "next/link";
-import { Shield, ArrowRight, Loader2 } from "lucide-react";
-import { RecaptchaVerifier, signInWithPhoneNumber } from "firebase/auth";
-import { auth } from "@/lib/firebase";
-
-const COUNTRY_CODES = [
-  { code: "+91", label: "India (+91)", flag: "🇮🇳" },
-  { code: "+1", label: "USA / Canada (+1)", flag: "🇺🇸" },
-  { code: "+44", label: "UK (+44)", flag: "🇬🇧" },
-  { code: "+971", label: "UAE (+971)", flag: "🇦🇪" },
-  { code: "+65", label: "Singapore (+65)", flag: "🇸🇬" },
-];
+import { Mail, Shield, ArrowRight, Loader2 } from "lucide-react";
+import { api } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [countryCode, setCountryCode] = useState("+91");
-  const [phoneNumber, setPhoneNumber] = useState("");
+  const [email, setEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    if (!window.recaptchaVerifier) {
-      try {
-        window.recaptchaVerifier = new RecaptchaVerifier(auth, "recaptcha-container-login", {
-          size: "invisible",
-          callback: () => {},
-          "expired-callback": () => {
-            setErrorMessage("reCAPTCHA validation expired. Please submit again.");
-          },
-        });
-      } catch (e) {
-        console.warn("reCAPTCHA verifier initialization warning", e);
-      }
-    }
-
-    return () => {
-      if (window.recaptchaVerifier) {
-        try {
-          window.recaptchaVerifier.clear();
-          window.recaptchaVerifier = undefined;
-        } catch {}
-      }
-    };
-  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
-    const cleanDigits = phoneNumber.replace(/[^0-9]/g, "");
-    if (cleanDigits.length < 8 || cleanDigits.length > 12) {
-      setErrorMessage("Please enter a valid mobile phone number.");
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setErrorMessage("Please enter a valid email address.");
       return;
     }
 
-    const fullE164 = `${countryCode}${cleanDigits}`;
     setIsLoading(true);
-
     try {
-      if (!window.recaptchaVerifier) {
-        window.recaptchaVerifier = new RecaptchaVerifier(auth, "recaptcha-container-login", {
-          size: "invisible",
-        });
-      }
-
-      // Initiate Firebase SMS OTP challenge
-      const confirmationResult = await signInWithPhoneNumber(auth, fullE164, window.recaptchaVerifier);
-      window.confirmationResult = confirmationResult;
+      const challenge = await api.requestEmailOTP(normalizedEmail, "login");
 
       if (typeof window !== "undefined") {
-        sessionStorage.setItem("airguard_pending_phone", fullE164);
+        sessionStorage.setItem("airguard_pending_email", challenge.email);
         sessionStorage.setItem("airguard_pending_purpose", "login");
+        sessionStorage.setItem("airguard_pending_cooldown", String(challenge.cooldown_seconds));
+        sessionStorage.setItem("airguard_pending_expiry", String(challenge.expires_in_seconds));
+        if (challenge.dev_otp) {
+          sessionStorage.setItem("airguard_pending_dev_otp", challenge.dev_otp);
+        } else {
+          sessionStorage.removeItem("airguard_pending_dev_otp");
+        }
       }
 
-      router.push(`/verify-otp?phone=${encodeURIComponent(fullE164)}&purpose=login`);
+      router.push(`/verify-otp?email=${encodeURIComponent(challenge.email)}&purpose=login`);
     } catch (err: any) {
-      console.error("Firebase login error", err);
-      if (window.recaptchaVerifier) {
-        try {
-          window.recaptchaVerifier.render().then((widgetId) => {
-            // @ts-ignore
-            if (window.grecaptcha) window.grecaptcha.reset(widgetId);
-          });
-        } catch {}
-      }
-
-      if (err.code === "auth/invalid-phone-number") {
-        setErrorMessage("Invalid phone number format. Please check the digits entered.");
-      } else if (err.code === "auth/too-many-requests") {
-        setErrorMessage("Too many requests sent from this IP. Please wait before retrying.");
-      } else if (err.code === "auth/quota-exceeded") {
-        setErrorMessage("SMS quota exceeded. Please use configured test numbers or contact support.");
-      } else {
-        setErrorMessage(err.message || "Failed to initiate verification code.");
-      }
+      setErrorMessage(err.message || "Failed to send verification code. Please try again.");
     } finally {
       setIsLoading(false);
     }
@@ -106,8 +48,6 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-[calc(100vh-8rem)] flex items-center justify-center p-4 py-12">
-      <div id="recaptcha-container-login" />
-
       <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden backdrop-blur-xl">
         <div className="absolute top-0 left-0 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
 
@@ -117,7 +57,7 @@ export default function LoginPage() {
           </div>
           <h1 className="text-2xl font-black text-white tracking-tight">Welcome Back</h1>
           <p className="text-xs text-slate-400 mt-1">
-            Sign in to your AirGuard AI account with Firebase SMS OTP verification
+            Sign in to your AirGuard AI account with an email one-time verification code
           </p>
         </div>
 
@@ -129,28 +69,20 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Registered Mobile Phone Number
+            <label htmlFor="login-email" className="block text-xs font-semibold text-slate-300 mb-1.5">
+              Email Address
             </label>
-            <div className="flex space-x-2">
-              <select
-                value={countryCode}
-                onChange={(e) => setCountryCode(e.target.value)}
-                className="bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              >
-                {COUNTRY_CODES.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.flag} {c.code}
-                  </option>
-                ))}
-              </select>
+            <div className="relative">
+              <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
-                type="tel"
+                id="login-email"
+                type="email"
                 required
-                placeholder="98765 43210"
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-                className="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono tracking-wider"
+                autoComplete="email"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-10 pr-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
           </div>
@@ -163,7 +95,7 @@ export default function LoginPage() {
             {isLoading ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Requesting Firebase SMS Code...</span>
+                <span>Sending Verification Code...</span>
               </>
             ) : (
               <>

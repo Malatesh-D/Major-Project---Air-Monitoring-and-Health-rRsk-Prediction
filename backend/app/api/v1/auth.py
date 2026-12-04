@@ -17,6 +17,10 @@ from backend.app.schemas.user import (
     PhoneRegisterRequest,
     PhoneOTPVerify,
     OTPChallengeOut,
+    EmailOTPRequest,
+    EmailRegisterRequest,
+    EmailOTPVerify,
+    EmailOTPChallengeOut,
     TokenOut,
     UserProfileOut,
     UpdateProfileRequest,
@@ -26,6 +30,7 @@ from backend.app.schemas.user import (
 from backend.app.services.otp_service import (
     OTPService,
     normalize_phone_number,
+    normalize_email,
     DevelopmentOTPProvider,
 )
 from backend.app.services.session_service import SessionService
@@ -386,6 +391,216 @@ def verify_otp(
             is_admin=user.is_admin,
         ),
     )
+
+
+def _issue_session_token_response(
+    db: Session,
+    request: Request,
+    response: Response,
+    user: User,
+    message: str = "Authentication successful.",
+) -> APIResponse[TokenOut]:
+    """Creates a DB session, sets HTTP-only cookie, and returns signed JWT TokenOut."""
+    client_ip = request.client.host if request.client else None
+    user_agent = request.headers.get("user-agent")
+    user_session = SessionService.create_session(
+        db, user_id=user.id, ip_address=client_ip, user_agent=user_agent
+    )
+    set_auth_cookie(response, user_session.session_token)
+    access_token = create_access_token(user.id)
+
+    return APIResponse(
+        success=True,
+        message=message,
+        data=TokenOut(
+            access_token=access_token,
+            expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            user_id=user.id,
+            firebase_uid=user.firebase_uid,
+            phone_number=user.phone_number,
+            email=user.email,
+            full_name=user.full_name,
+            preferred_language=user.preferred_language,
+            is_admin=user.is_admin,
+        ),
+    )
+
+
+# -------------------------------------------------------------------------
+# 4B. Free Real-OTP Authentication via Email (No Firebase SMS Billing)
+# -------------------------------------------------------------------------
+
+@router.post("/email/register", response_model=APIResponse[EmailOTPChallengeOut])
+def register_email(
+    req: EmailRegisterRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Step 1 of Free Email Registration: validates email & consent, sends 6-digit OTP."""
+    try:
+        norm_email = normalize_email(req.email)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    if req.phone_number:
+        try:
+            normalize_phone_number(req.phone_number)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    if not req.terms_accepted:
+        raise HTTPException(
+            status_code=400,
+            detail="You must accept the terms of service and privacy policy to register.",
+        )
+
+    existing_user = db.execute(select(User).where(User.email == norm_email)).scalar_one_or_none()
+    if existing_user:
+        raise HTTPException(
+            status_code=400,
+            detail="An account with this email is already registered. Please sign in instead.",
+        )
+
+    client_ip = request.client.host if request.client else None
+    _, dev_otp, err, channel, err_status = OTPService.create_email_challenge(
+        db, norm_email, purpose="register", ip_address=client_ip
+    )
+    if err:
+        raise HTTPException(status_code=err_status, detail=err)
+
+    return APIResponse(
+        success=True,
+        message="Verification code sent to your email address.",
+        data=EmailOTPChallengeOut(
+            email=norm_email,
+            purpose="register",
+            expires_in_seconds=settings.OTP_EXPIRY_MINUTES * 60,
+            cooldown_seconds=settings.OTP_RESEND_COOLDOWN_SECONDS,
+            delivery_channel=channel,
+            dev_otp=dev_otp,
+        ),
+    )
+
+
+@router.post("/email/request-otp", response_model=APIResponse[EmailOTPChallengeOut])
+def request_email_otp(
+    req: EmailOTPRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Step 1 of Free Email Login: generates and emails a 6-digit OTP challenge."""
+    try:
+        norm_email = normalize_email(req.email)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    client_ip = request.client.host if request.client else None
+    _, dev_otp, err, channel, err_status = OTPService.create_email_challenge(
+        db, norm_email, purpose=req.purpose, ip_address=client_ip
+    )
+    if err:
+        raise HTTPException(status_code=err_status, detail=err)
+
+    return APIResponse(
+        success=True,
+        message="Verification code sent to your email address.",
+        data=EmailOTPChallengeOut(
+            email=norm_email,
+            purpose=req.purpose,
+            expires_in_seconds=settings.OTP_EXPIRY_MINUTES * 60,
+            cooldown_seconds=settings.OTP_RESEND_COOLDOWN_SECONDS,
+            delivery_channel=channel,
+            dev_otp=dev_otp,
+        ),
+    )
+
+
+@router.post("/email/resend-otp", response_model=APIResponse[EmailOTPChallengeOut])
+def resend_email_otp(
+    req: EmailOTPRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Resends an email OTP challenge subject to cooldown."""
+    return request_email_otp(req, request, db)
+
+
+@router.post("/email/verify-otp", response_model=APIResponse[TokenOut])
+def verify_email_otp(
+    req: EmailOTPVerify,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    """Step 2 of Free Email Auth: verifies 6-digit email OTP, creates/logs in user, returns session & JWT."""
+    try:
+        norm_email = normalize_email(req.email)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    norm_phone: Optional[str] = None
+    if req.phone_number:
+        try:
+            norm_phone = normalize_phone_number(req.phone_number)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    is_valid, err_msg = OTPService.verify_email_challenge(
+        db, norm_email, candidate_otp=req.otp, purpose=req.purpose
+    )
+    if not is_valid:
+        raise HTTPException(status_code=400, detail=err_msg or "Verification failed.")
+
+    now = datetime.now(timezone.utc)
+    user = db.execute(select(User).where(User.email == norm_email)).scalar_one_or_none()
+
+    if not user:
+        is_first_user = db.execute(select(User)).first() is None
+        # Attach optional phone only if not already linked to another user
+        safe_phone = None
+        if norm_phone:
+            phone_owner = db.execute(select(User).where(User.phone_number == norm_phone)).scalar_one_or_none()
+            if not phone_owner:
+                safe_phone = norm_phone
+
+        user = User(
+            email=norm_email,
+            phone_number=safe_phone,
+            full_name=req.full_name or norm_email.split("@")[0],
+            preferred_language=req.preferred_language or "en",
+            is_active=True,
+            is_admin=is_first_user,
+            terms_accepted_at=now if req.terms_accepted else None,
+            location_consent_at=now if req.location_consent else None,
+            last_login_at=now,
+            created_at=now,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+        existing_pref = db.query(UserPreferences).filter(UserPreferences.user_id == user.id).first()
+        if not existing_pref:
+            db.add(
+                UserPreferences(
+                    user_id=user.id,
+                    preferred_language=req.preferred_language or "en",
+                )
+            )
+            db.commit()
+    else:
+        if req.full_name and not user.full_name:
+            user.full_name = req.full_name
+        if req.location_consent and not user.location_consent_at:
+            user.location_consent_at = now
+        user.last_login_at = now
+        db.commit()
+        db.refresh(user)
+
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Account has been suspended.")
+
+    return _issue_session_token_response(db, request, response, user, "Email verification successful.")
 
 
 # -------------------------------------------------------------------------

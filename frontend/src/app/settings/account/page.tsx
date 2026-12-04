@@ -107,7 +107,12 @@ export default function AccountSettingsPage() {
 
           <div className="text-center space-y-1">
             <h3 className="text-base font-bold text-white">{user.full_name || "AirGuard Member"}</h3>
-            <div className="text-xs font-mono text-emerald-400 font-semibold">{user.phone_number}</div>
+            {user.email && (
+              <div className="text-xs font-mono text-emerald-400 font-semibold break-all">{user.email}</div>
+            )}
+            {user.phone_number && (
+              <div className="text-xs font-mono text-slate-300">{user.phone_number}</div>
+            )}
             <div className="text-[10px] text-slate-500">
               Verified: {user.phone_verified_at ? new Date(user.phone_verified_at).toLocaleDateString() : "Active"}
             </div>

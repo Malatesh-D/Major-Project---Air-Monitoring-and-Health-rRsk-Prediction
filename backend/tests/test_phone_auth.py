@@ -5,10 +5,15 @@ from backend.app.main import app
 from backend.app.core.config import settings
 from backend.app.core.database import Base, engine, SessionLocal
 from backend.app.models.user import User
-from backend.app.models.auth import OTPChallenge, UserSession
+from backend.app.models.auth import OTPChallenge, EmailOTPChallenge, UserSession
 from backend.app.services.data_ingestion import seed_realistic_historical_and_live_data
 from backend.app.services.alert_engine import evaluate_all_stations
-from backend.app.services.otp_service import OTPService, DevelopmentOTPProvider, normalize_phone_number
+from backend.app.services.otp_service import (
+    OTPService,
+    DevelopmentOTPProvider,
+    normalize_phone_number,
+    normalize_email,
+)
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -17,7 +22,9 @@ def setup_test_db():
     db = SessionLocal()
     # Clean test users and challenges to allow idempotent repeated test runs
     db.query(User).filter(User.phone_number.like("+9198765%")).delete(synchronize_session=False)
+    db.query(User).filter(User.email.like("airguard.test%")).delete(synchronize_session=False)
     db.query(OTPChallenge).delete()
+    db.query(EmailOTPChallenge).delete()
     db.commit()
     seed_realistic_historical_and_live_data(db, hours_back=72)
     evaluate_all_stations(db)
@@ -292,5 +299,101 @@ def test_invalid_firebase_token_rejection(client):
         "id_token": "invalid_malformed_token_xyz",
     })
     assert invalid_resp.status_code == 401
+
+
+def test_email_normalization():
+    assert normalize_email("  AirGuard.User@Example.COM ") == "airguard.user@example.com"
+    with pytest.raises(ValueError):
+        normalize_email("not-an-email")
+
+
+def test_free_email_otp_registration_and_login_flow(client):
+    test_email = "airguard.test1@example.com"
+
+    # 1. Requires terms acceptance
+    no_terms = client.post("/api/v1/auth/email/register", json={
+        "email": test_email,
+        "terms_accepted": False,
+    })
+    assert no_terms.status_code == 400
+
+    # 2. Initiates email registration challenge
+    reg_resp = client.post("/api/v1/auth/email/register", json={
+        "email": test_email,
+        "terms_accepted": True,
+        "phone_number": "+919876511122",
+        "full_name": "Email OTP User",
+        "preferred_language": "hi",
+        "location_consent": True,
+    })
+    assert reg_resp.status_code == 200
+    challenge_data = reg_resp.json()["data"]
+    assert challenge_data["email"] == test_email
+    dev_otp = challenge_data["dev_otp"]
+    assert dev_otp is not None and len(dev_otp) == 6
+
+    # 3. Enforces resend cooldown
+    resend_resp = client.post("/api/v1/auth/email/resend-otp", json={
+        "email": test_email,
+        "purpose": "register",
+    })
+    assert resend_resp.status_code == 429
+
+    # 4. Rejects invalid OTP
+    bad_verify = client.post("/api/v1/auth/email/verify-otp", json={
+        "email": test_email,
+        "otp": "000000",
+        "purpose": "register",
+    })
+    assert bad_verify.status_code == 400
+
+    # 5. Verifies valid OTP and creates authenticated account + JWT
+    ok_verify = client.post("/api/v1/auth/email/verify-otp", json={
+        "email": test_email,
+        "otp": dev_otp,
+        "purpose": "register",
+        "phone_number": "+919876511122",
+        "full_name": "Email OTP User",
+        "preferred_language": "hi",
+        "terms_accepted": True,
+        "location_consent": True,
+    })
+    assert ok_verify.status_code == 200
+    token = ok_verify.json()["data"]["access_token"]
+    assert ok_verify.json()["data"]["email"] == test_email
+
+    # 6. Bearer token accesses /me cleanly (cross-origin Vercel -> Render pattern)
+    me_resp = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me_resp.status_code == 200
+    assert me_resp.json()["data"]["email"] == test_email
+    assert me_resp.json()["data"]["phone_number"] == "+919876511122"
+
+    # 7. Single-use guarantee: reusing same OTP fails
+    reuse_resp = client.post("/api/v1/auth/email/verify-otp", json={
+        "email": test_email,
+        "otp": dev_otp,
+        "purpose": "register",
+    })
+    assert reuse_resp.status_code == 400
+
+    # 8. Login OTP flow works for existing email
+    db = SessionLocal()
+    db.query(EmailOTPChallenge).filter(EmailOTPChallenge.email == test_email).delete()
+    db.commit()
+    db.close()
+
+    login_req = client.post("/api/v1/auth/email/request-otp", json={
+        "email": test_email,
+        "purpose": "login",
+    })
+    assert login_req.status_code == 200
+    login_otp = login_req.json()["data"]["dev_otp"]
+    login_verify = client.post("/api/v1/auth/email/verify-otp", json={
+        "email": test_email,
+        "otp": login_otp,
+        "purpose": "login",
+    })
+    assert login_verify.status_code == 200
+    assert login_verify.json()["data"]["email"] == test_email
 
 
