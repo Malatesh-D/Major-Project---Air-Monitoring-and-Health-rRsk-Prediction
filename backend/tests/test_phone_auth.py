@@ -307,7 +307,8 @@ def test_email_normalization():
         normalize_email("not-an-email")
 
 
-def test_free_email_otp_registration_and_login_flow(client):
+def test_free_email_otp_registration_and_login_flow(client, monkeypatch):
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "development")
     test_email = "airguard.test1@example.com"
 
     # 1. Requires terms acceptance
